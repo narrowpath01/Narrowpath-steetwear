@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/db";
+import { sendOrderStatusUpdateWhatsApp } from "@/lib/whatsapp";
 
 export async function POST(req: Request) {
   try {
@@ -86,6 +87,23 @@ export async function POST(req: Request) {
         });
       }
     });
+
+    if (dbStatus) {
+      try {
+        const affectedOrders = await prisma.order.findMany({
+          where: { awb: waybill },
+          select: { id: true, status: true, shippingStatus: true },
+        });
+        for (const ord of affectedOrders) {
+          await sendOrderStatusUpdateWhatsApp(ord.id, {
+            status: ord.status,
+            shippingStatus: ord.shippingStatus,
+          });
+        }
+      } catch (waError) {
+        console.error("[Delhivery Webhook WhatsApp Error]:", waError);
+      }
+    }
 
     return NextResponse.json({ success: true, message: "Webhook processed successfully" }, { status: 200 });
   } catch (error: any) {

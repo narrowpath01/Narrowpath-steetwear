@@ -5,6 +5,10 @@ import prisma from "./db";
  */
 function formatE164Phone(phoneNumber: string): string {
   let formatted = phoneNumber.replace(/\D/g, "");
+  // Strip leading 0 on 11-digit Indian mobile numbers (e.g. 09318335415)
+  if (formatted.length === 11 && formatted.startsWith("0")) {
+    formatted = formatted.slice(1);
+  }
   if (formatted.length === 10) {
     formatted = `91${formatted}`;
   }
@@ -12,6 +16,122 @@ function formatE164Phone(phoneNumber: string): string {
     formatted = `+${formatted}`;
   }
   return formatted;
+}
+
+export interface WhatsAppDispatchStatus {
+  attempted: boolean;
+  success: boolean;
+  to?: string;
+  messageId?: string;
+  error?: string;
+  mock?: boolean;
+}
+
+export interface OrderStatusWhatsAppResult {
+  customer: WhatsAppDispatchStatus;
+  owner: WhatsAppDispatchStatus;
+}
+
+async function sendMetaTextMessage(
+  to: string,
+  body: string,
+  logContext: string
+): Promise<WhatsAppDispatchStatus> {
+  const token = process.env.WHATSAPP_API_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+  if (!token || !phoneNumberId) {
+    console.log(`\n--- [WHATSAPP MOCK SEND (${logContext})] ---`);
+    console.log(`To Number: ${to}`);
+    console.log(`Message:\n${body}`);
+    console.log(`---------------------------------------------\n`);
+    return { attempted: true, success: true, to, mock: true };
+  }
+
+  const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "text",
+      text: {
+        preview_url: false,
+        body,
+      },
+    }),
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    const errMsg = data?.error?.message || "WhatsApp API request failed";
+    console.error(`[WhatsApp API Text Error (${logContext})]:`, JSON.stringify(data, null, 2));
+    return { attempted: true, success: false, to, error: errMsg };
+  }
+
+  const messageId = data.messages?.[0]?.id;
+  console.log(`[WhatsApp API Success (${logContext})]: Sent to ${to}. Message ID: ${messageId}`);
+  return { attempted: true, success: true, to, messageId };
+}
+
+async function sendMetaTemplateWithFallback(params: {
+  to: string;
+  templateName: string;
+  templateParameters: { type: "text"; text: string }[];
+  fallbackText: string;
+  logContext: string;
+}): Promise<WhatsAppDispatchStatus> {
+  const { to, templateName, templateParameters, fallbackText, logContext } = params;
+  const token = process.env.WHATSAPP_API_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+  if (!token || !phoneNumberId) {
+    return sendMetaTextMessage(to, fallbackText, logContext);
+  }
+
+  const useTemplate = process.env.WHATSAPP_USE_TEMPLATE === "true";
+  if (useTemplate) {
+    const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: "en" },
+          components: [
+            {
+              type: "body",
+              parameters: templateParameters,
+            },
+          ],
+        },
+      }),
+    });
+
+    const data = await response.json();
+    if (response.ok) {
+      const messageId = data.messages?.[0]?.id;
+      console.log(`[WhatsApp API Success (Template ${logContext})]: Sent to ${to}. Message ID: ${messageId}`);
+      return { attempted: true, success: true, to, messageId };
+    }
+
+    console.error(`[WhatsApp API Template Error (${logContext}), falling back to text]:`, JSON.stringify(data, null, 2));
+  }
+
+  return sendMetaTextMessage(to, fallbackText, logContext);
 }
 
 /**
@@ -210,69 +330,34 @@ export async function sendOwnerWhatsAppNotification(orderId: string, trackingNum
     const itemsStr = buildItemsString(order.items);
 
     const fullAddress = `${order.address.street}, ${order.address.city}, ${order.address.state} - ${order.address.pinCode}`;
-    const token = process.env.WHATSAPP_API_TOKEN;
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const messageText = 
+      `*NARROW PATH - NEW ORDER RECEIVED!*\n\n` +
+      `Order *#${shortOrderId}* has been successfully paid and created!\n\n` +
+      `*Order Items:*\n` +
+      `${itemsStr}\n\n` +
+      `*Details:*\n` +
+      `- Amount: ${amountStr}\n` +
+      `- Customer: ${order.address.firstName} ${order.address.lastName}\n` +
+      `- Phone: ${order.address.phoneNumber}\n` +
+      `- Address: ${fullAddress}\n` +
+      `- AWB/Tracking: ${trackingNumber || "Manifest pending or failed"}\n\n` +
+      `Please prepare the shipment. Delhivery manifest has been generated automatically.`;
 
-    if (!token || !phoneNumberId) {
-      const messageText = 
-        `*NARROW PATH - NEW ORDER RECEIVED!*\n\n` +
-        `Order *#${shortOrderId}* has been successfully paid and created!\n\n` +
-        `*Order Items:*\n` +
-        `${itemsStr}\n\n` +
-        `*Details:*\n` +
-        `- Amount: ${amountStr}\n` +
-        `- Customer: ${order.address.firstName} ${order.address.lastName}\n` +
-        `- Phone: ${order.address.phoneNumber}\n` +
-        `- Address: ${fullAddress}\n` +
-        `- AWB/Tracking: ${trackingNumber || "Manifest pending or failed"}\n\n` +
-        `Please prepare the shipment. Delhivery manifest has been generated automatically.`;
-
-      console.log(`\n--- [WHATSAPP OWNER NOTIFICATION MOCK SEND] ---`);
-      console.log(`To Owner Number: ${ownerPhone}`);
-      console.log(`Message:\n${messageText}`);
-      console.log(`----------------------------------------------\n`);
-      return;
-    }
-
-    const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to: ownerPhone,
-        type: "template",
-        template: {
-          name: "admin_order_notification",
-          language: { code: "en" },
-          components: [
-            {
-              type: "body",
-              parameters: [
-                { type: "text", text: shortOrderId },
-                { type: "text", text: itemsStr },
-                { type: "text", text: amountStr },
-                { type: "text", text: `${order.address.firstName} ${order.address.lastName}` },
-                { type: "text", text: order.address.phoneNumber || "N/A" },
-                { type: "text", text: fullAddress },
-                { type: "text", text: trackingNumber || "Manifest pending or failed" }
-              ]
-            }
-          ]
-        }
-      })
+    await sendMetaTemplateWithFallback({
+      to: ownerPhone,
+      templateName: "admin_order_notification",
+      templateParameters: [
+        { type: "text", text: shortOrderId },
+        { type: "text", text: itemsStr },
+        { type: "text", text: amountStr },
+        { type: "text", text: `${order.address.firstName} ${order.address.lastName}` },
+        { type: "text", text: order.address.phoneNumber || "N/A" },
+        { type: "text", text: fullAddress },
+        { type: "text", text: trackingNumber || "Manifest pending or failed" }
+      ],
+      fallbackText: messageText,
+      logContext: "OWNER NEW ORDER",
     });
-
-    const data = await response.json();
-    if (!response.ok) {
-      console.error(`[WhatsApp Owner API Error]:`, JSON.stringify(data, null, 2));
-    } else {
-      console.log(`[WhatsApp Owner API Success]: Notification sent to owner. Message ID: ${data.messages?.[0]?.id}`);
-    }
 
   } catch (error) {
     console.error(`[WhatsApp Owner API Exception]:`, error);
@@ -436,66 +521,30 @@ export async function sendOwnerWhatsAppCancellation(orderId: string) {
     const ownerPhone = formatE164Phone(rawOwnerPhone);
     const itemsStr = buildItemsString(order.items);
     const customerName = `${order.address.firstName} ${order.address.lastName}`;
+    const messageText = 
+      `*NARROW PATH - ORDER CANCELLED BY CUSTOMER*\n\n` +
+      `Order *#${shortOrderId}* has been cancelled by the customer within the 15-minute window.\n\n` +
+      `*Cancelled Items:*\n` +
+      `${itemsStr}\n\n` +
+      `*Details:*\n` +
+      `- Amount: ${amountStr}\n` +
+      `- Customer: ${customerName}\n` +
+      `- Phone: ${order.address.phoneNumber}\n\n` +
+      `Please stop shipment processing for this order.`;
 
-    const token = process.env.WHATSAPP_API_TOKEN;
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-
-    if (!token || !phoneNumberId) {
-      const messageText = 
-        `*NARROW PATH - ORDER CANCELLED BY CUSTOMER*\n\n` +
-        `Order *#${shortOrderId}* has been cancelled by the customer within the 15-minute window.\n\n` +
-        `*Cancelled Items:*\n` +
-        `${itemsStr}\n\n` +
-        `*Details:*\n` +
-        `- Amount: ${amountStr}\n` +
-        `- Customer: ${customerName}\n` +
-        `- Phone: ${order.address.phoneNumber}\n\n` +
-        `Please stop shipment processing for this order.`;
-
-      console.log(`\n--- [WHATSAPP OWNER NOTIFICATION MOCK SEND (CANCELLATION)] ---`);
-      console.log(`To Owner Number: ${ownerPhone}`);
-      console.log(`Message:\n${messageText}`);
-      console.log(`--------------------------------------------------------------\n`);
-      return;
-    }
-
-    const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to: ownerPhone,
-        type: "template",
-        template: {
-          name: "admin_cancellation_notification",
-          language: { code: "en" },
-          components: [
-            {
-              type: "body",
-              parameters: [
-                { type: "text", text: shortOrderId },
-                { type: "text", text: itemsStr },
-                { type: "text", text: amountStr },
-                { type: "text", text: customerName },
-                { type: "text", text: order.address.phoneNumber || "N/A" }
-              ]
-            }
-          ]
-        }
-      })
+    await sendMetaTemplateWithFallback({
+      to: ownerPhone,
+      templateName: "admin_cancellation_notification",
+      templateParameters: [
+        { type: "text", text: shortOrderId },
+        { type: "text", text: itemsStr },
+        { type: "text", text: amountStr },
+        { type: "text", text: customerName },
+        { type: "text", text: order.address.phoneNumber || "N/A" }
+      ],
+      fallbackText: messageText,
+      logContext: "OWNER CANCELLATION",
     });
-
-    const data = await response.json();
-    if (!response.ok) {
-      console.error(`[WhatsApp Owner API Error (Cancellation)]`, JSON.stringify(data, null, 2));
-    } else {
-      console.log(`[WhatsApp Owner API Success]: Cancellation sent to owner. Message ID: ${data.messages?.[0]?.id}`);
-    }
 
   } catch (error) {
     console.error(`[WhatsApp Owner API Cancellation Exception]`, error);
@@ -535,74 +584,38 @@ export async function sendOwnerWhatsAppReturnRequest(orderId: string) {
     const itemsStr = buildItemsString(order.items);
     const customerName = `${order.address.firstName} ${order.address.lastName}`;
     const retReq = order.returnRequest;
+    const messageText = 
+      `*NARROW PATH - NEW RETURN/EXCHANGE CLAIM*\n\n` +
+      `A new return/exchange request has been submitted for Order *#${shortOrderId}*.\n\n` +
+      `*Claim Details:*\n` +
+      `- Type: ${retReq.type}\n` +
+      `- Reason: ${retReq.reason}\n` +
+      `- Defective Claim: ${retReq.isDefective ? "YES (Fees waived)" : "NO"}\n` +
+      `- Evidence Link: ${retReq.mediaUrl}\n\n` +
+      `*Order Details:*\n` +
+      `${itemsStr}\n` +
+      `- Total Paid: ${amountStr}\n` +
+      `- Customer: ${customerName}\n` +
+      `- Customer Phone: ${order.address.phoneNumber}\n\n` +
+      `Please review this claim in the admin panel.`;
 
-    const token = process.env.WHATSAPP_API_TOKEN;
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-
-    if (!token || !phoneNumberId) {
-      const messageText = 
-        `*NARROW PATH - NEW RETURN/EXCHANGE CLAIM*\n\n` +
-        `A new return/exchange request has been submitted for Order *#${shortOrderId}*.\n\n` +
-        `*Claim Details:*\n` +
-        `- Type: ${retReq.type}\n` +
-        `- Reason: ${retReq.reason}\n` +
-        `- Defective Claim: ${retReq.isDefective ? "YES (Fees waived)" : "NO"}\n` +
-        `- Evidence Link: ${retReq.mediaUrl}\n\n` +
-        `*Order Details:*\n` +
-        `${itemsStr}\n` +
-        `- Total Paid: ${amountStr}\n` +
-        `- Customer: ${customerName}\n` +
-        `- Customer Phone: ${order.address.phoneNumber}\n\n` +
-        `Please review this claim in the admin panel.`;
-
-      console.log(`\n--- [WHATSAPP OWNER NOTIFICATION MOCK SEND (RETURN CLAIM)] ---`);
-      console.log(`To Owner Number: ${ownerPhone}`);
-      console.log(`Message:\n${messageText}`);
-      console.log(`--------------------------------------------------------------\n`);
-      return;
-    }
-
-    const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to: ownerPhone,
-        type: "template",
-        template: {
-          name: "admin_return_notification",
-          language: { code: "en" },
-          components: [
-            {
-              type: "body",
-              parameters: [
-                { type: "text", text: shortOrderId },
-                { type: "text", text: retReq.type },
-                { type: "text", text: retReq.reason },
-                { type: "text", text: retReq.isDefective ? "YES (Fees waived)" : "NO" },
-                { type: "text", text: retReq.mediaUrl },
-                { type: "text", text: itemsStr },
-                { type: "text", text: amountStr },
-                { type: "text", text: customerName },
-                { type: "text", text: order.address.phoneNumber || "N/A" }
-              ]
-            }
-          ]
-        }
-      })
+    await sendMetaTemplateWithFallback({
+      to: ownerPhone,
+      templateName: "admin_return_notification",
+      templateParameters: [
+        { type: "text", text: shortOrderId },
+        { type: "text", text: retReq.type },
+        { type: "text", text: retReq.reason },
+        { type: "text", text: retReq.isDefective ? "YES (Fees waived)" : "NO" },
+        { type: "text", text: retReq.mediaUrl },
+        { type: "text", text: itemsStr },
+        { type: "text", text: amountStr },
+        { type: "text", text: customerName },
+        { type: "text", text: order.address.phoneNumber || "N/A" }
+      ],
+      fallbackText: messageText,
+      logContext: "OWNER RETURN CLAIM",
     });
-
-    const data = await response.json();
-    if (!response.ok) {
-      console.error(`[WhatsApp Owner API Error (Return Claim)]`, JSON.stringify(data, null, 2));
-    } else {
-      console.log(`[WhatsApp Owner API Success]: Return notification sent to owner. Message ID: ${data.messages?.[0]?.id}`);
-    }
 
   } catch (error) {
     console.error(`[WhatsApp Owner API Return Claim Exception]`, error);
@@ -667,6 +680,202 @@ export async function sendOtpWhatsApp(phoneNumber: string, otpCode: string): Pro
   } catch (error: any) {
     console.error(`[WhatsApp OTP Exception]:`, error);
     return { success: false, error: error.message || "Failed to dispatch WhatsApp OTP" };
+  }
+}
+
+const STATUS_COPY_MAP: Record<string, { title: string; customerLine: string }> = {
+  CONFIRMED: {
+    title: "Order Confirmed",
+    customerLine: "Great news! Your order has been confirmed and is being prepared for dispatch.",
+  },
+  PAID: {
+    title: "Order Confirmed",
+    customerLine: "Your payment is confirmed and we are preparing your order for dispatch.",
+  },
+  MANIFESTED: {
+    title: "Shipment Manifested",
+    customerLine: "Your order has been packed and manifested with our courier partner.",
+  },
+  PICKED_UP: {
+    title: "Order Packed & Picked Up",
+    customerLine: "Your order has been packed and picked up by our courier partner.",
+  },
+  SHIPPED: {
+    title: "Order Shipped",
+    customerLine: "Your order has been shipped and is on its way to you!",
+  },
+  IN_TRANSIT: {
+    title: "In Transit",
+    customerLine: "Your package is currently in transit and moving toward your city.",
+  },
+  DISPATCHED: {
+    title: "Dispatched",
+    customerLine: "Your package has been dispatched from our hub.",
+  },
+  OUT_FOR_DELIVERY: {
+    title: "Out for Delivery",
+    customerLine: "Exciting update! Your order is *Out for Delivery* today. Please keep your phone reachable.",
+  },
+  DELIVERED: {
+    title: "Order Delivered",
+    customerLine: "Your order has been *Delivered*! Thank you for shopping with Narrow Path.",
+  },
+  CANCELLED: {
+    title: "Order Cancelled",
+    customerLine: "Your order has been cancelled. If a payment was captured, refund processing will follow.",
+  },
+  RETURNED: {
+    title: "Order Returned",
+    customerLine: "Your shipment has been marked as returned. Reach out to support if you need help.",
+  },
+  RTO: {
+    title: "Return to Origin (RTO)",
+    customerLine: "Your shipment could not be delivered and is returning to origin. Please contact support.",
+  },
+  NDR: {
+    title: "Delivery Attempt Update",
+    customerLine: "Delivery attempt could not be completed. Our courier partner will re-attempt delivery.",
+  },
+};
+
+/**
+ * Sends order/shipping status updates to both the customer and the store owner
+ * when order status or shipping carrier status changes (via Admin Panel or Delhivery webhook).
+ */
+export async function sendOrderStatusUpdateWhatsApp(
+  orderId: string,
+  options?: { status?: string; shippingStatus?: string }
+): Promise<OrderStatusWhatsAppResult> {
+  const result: OrderStatusWhatsAppResult = {
+    customer: { attempted: false, success: false },
+    owner: { attempted: false, success: false },
+  };
+
+  try {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        user: { select: { name: true, phone: true } },
+        address: true,
+        items: {
+          include: {
+            variant: {
+              include: { product: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      return result;
+    }
+
+    const effectiveOrderStatus = (options?.status ?? order.status ?? "").toUpperCase();
+    const rawShipping = (options?.shippingStatus ?? order.shippingStatus ?? "").trim();
+    const normalizedShipping = rawShipping.toUpperCase().replace(/\s+/g, "_");
+
+    const statusKey =
+      effectiveOrderStatus === "CANCELLED" || effectiveOrderStatus === "DELIVERED"
+        ? effectiveOrderStatus
+        : normalizedShipping && normalizedShipping !== "PENDING"
+        ? normalizedShipping
+        : effectiveOrderStatus || "UPDATED";
+
+    const copy = STATUS_COPY_MAP[statusKey] || {
+      title: `Order Update (${rawShipping || effectiveOrderStatus})`,
+      customerLine: `There is a new update on your order: *${rawShipping || effectiveOrderStatus}*.`,
+    };
+
+    const shortOrderId = orderId.slice(-8).toUpperCase();
+    const amountStr = `INR ${order.amount}`;
+    const itemsStr = buildItemsString(order.items);
+    const trackingCode = order.awb || order.trackingNumber;
+    const customerName = order.address
+      ? `${order.address.firstName} ${order.address.lastName}`.trim()
+      : order.user?.name || "Customer";
+    const rawCustomerPhone = order.address?.phoneNumber || order.user?.phone;
+    const fullAddress = order.address
+      ? `${order.address.street}, ${order.address.city}, ${order.address.state} - ${order.address.pinCode}`
+      : "Address not available";
+    const nextAuthUrl = process.env.NEXTAUTH_URL || "https://narrowpath.in";
+    const trackUrl = `${nextAuthUrl}/profile`;
+
+    const customerMessage =
+      `*NARROW PATH - ${copy.title.toUpperCase()}*\n\n` +
+      `Hi ${customerName},\n` +
+      `${copy.customerLine}\n\n` +
+      `*Order ID:* #${shortOrderId}\n` +
+      `*Status:* ${effectiveOrderStatus}${rawShipping && rawShipping !== effectiveOrderStatus ? ` (${rawShipping})` : ""}\n` +
+      `*Items:*\n${itemsStr}\n` +
+      `*Total Amount:* ${amountStr}\n` +
+      (trackingCode ? `*Courier:* Delhivery\n*Tracking AWB:* ${trackingCode}\n` : "") +
+      `\n*Track Order:* ${trackUrl}\n\n` +
+      `Thank you for choosing Narrow Path.`;
+
+    if (rawCustomerPhone) {
+      const formattedCustomerPhone = formatE164Phone(rawCustomerPhone);
+      if (statusKey === "CONFIRMED" && trackingCode) {
+        result.customer = await sendMetaTemplateWithFallback({
+          to: formattedCustomerPhone,
+          templateName: "order_confirmation",
+          templateParameters: [
+            { type: "text", text: customerName },
+            { type: "text", text: shortOrderId },
+            { type: "text", text: itemsStr },
+            { type: "text", text: fullAddress },
+            { type: "text", text: trackingCode },
+            { type: "text", text: amountStr },
+          ],
+          fallbackText: customerMessage,
+          logContext: `CUSTOMER STATUS ${statusKey}`,
+        });
+      } else {
+        result.customer = await sendMetaTextMessage(
+          formattedCustomerPhone,
+          customerMessage,
+          `CUSTOMER STATUS ${statusKey}`
+        );
+      }
+    } else {
+      result.customer = {
+        attempted: false,
+        success: false,
+        error: "Customer phone number missing on order",
+      };
+    }
+
+    const rawOwnerPhone = process.env.WHATSAPP_OWNER_PHONE;
+    if (rawOwnerPhone) {
+      const formattedOwnerPhone = formatE164Phone(rawOwnerPhone);
+      const ownerMessage =
+        `*NARROW PATH - ORDER STATUS UPDATED*\n\n` +
+        `Order *#${shortOrderId}* is now *${copy.title}*.\n\n` +
+        `*Status:* ${effectiveOrderStatus}\n` +
+        `*Shipping Status:* ${rawShipping || "N/A"}\n` +
+        (trackingCode ? `*AWB Tracking:* ${trackingCode}\n` : "") +
+        `*Amount:* ${amountStr}\n` +
+        `*Customer:* ${customerName} (${rawCustomerPhone || "No phone"})\n` +
+        `*Items:*\n${itemsStr}\n` +
+        `*Address:* ${fullAddress}`;
+
+      result.owner = await sendMetaTextMessage(
+        formattedOwnerPhone,
+        ownerMessage,
+        `OWNER STATUS ${statusKey}`
+      );
+    } else {
+      result.owner = {
+        attempted: false,
+        success: false,
+        error: "WHATSAPP_OWNER_PHONE is not configured",
+      };
+    }
+
+    return result;
+  } catch (error: unknown) {
+    console.error("[WhatsApp Status Update Exception]:", error);
+    return result;
   }
 }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth-admin";
 import prisma from "@/lib/db";
+import { sendOrderStatusUpdateWhatsApp, OrderStatusWhatsAppResult } from "@/lib/whatsapp";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -59,7 +60,16 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
   try {
     const body = await req.json();
-    const { status, shippingStatus, awb, trackingNumber } = body;
+    const { status, shippingStatus, awb, trackingNumber, notifyWhatsApp } = body;
+
+    const existingOrder = await prisma.order.findUnique({
+      where: { id },
+      select: { status: true, shippingStatus: true },
+    });
+
+    if (!existingOrder) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
 
     const dataToUpdate: any = {};
 
@@ -87,7 +97,22 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       data: dataToUpdate,
     });
 
-    return NextResponse.json({ success: true, order: updated });
+    const statusChanged = status !== undefined && status !== existingOrder.status;
+    const shippingChanged = shippingStatus !== undefined && shippingStatus !== existingOrder.shippingStatus;
+
+    let whatsappNotification: OrderStatusWhatsAppResult | null = null;
+    if (statusChanged || shippingChanged || notifyWhatsApp === true) {
+      try {
+        whatsappNotification = await sendOrderStatusUpdateWhatsApp(id, {
+          status: updated.status,
+          shippingStatus: updated.shippingStatus,
+        });
+      } catch (waErr) {
+        console.error("Admin order WhatsApp notification error:", waErr);
+      }
+    }
+
+    return NextResponse.json({ success: true, order: updated, whatsappNotification });
   } catch (error: any) {
     console.error("Admin order update error:", error);
     return NextResponse.json({ error: error.message || "Failed to update order" }, { status: 500 });

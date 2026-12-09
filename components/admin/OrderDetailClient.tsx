@@ -197,8 +197,35 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
         trackingNumber: data.order.trackingNumber,
       }));
 
-      setMessage({ text: "Fulfillment details updated successfully!", type: "success" });
-      setTimeout(() => setMessage(null), 3000);
+      const wa = data.whatsappNotification;
+      if (wa) {
+        const custOk = wa.customer?.success;
+        const ownerOk = wa.owner?.success;
+        const errors = [
+          wa.customer?.attempted && !custOk ? `Customer: ${wa.customer?.error || "Failed"}` : null,
+          wa.owner?.attempted && !ownerOk ? `Owner: ${wa.owner?.error || "Failed"}` : null,
+        ].filter(Boolean);
+
+        if (errors.length > 0) {
+          setMessage({
+            text: `Order saved, but WhatsApp delivery failed (${errors.join(" | ")})`,
+            type: "error",
+          });
+        } else {
+          setMessage({
+            text: `Fulfillment updated! WhatsApp alerts sent (${[
+              custOk ? `Customer ${wa.customer?.to || ""}` : null,
+              ownerOk ? `Owner ${wa.owner?.to || ""}` : null,
+            ]
+              .filter(Boolean)
+              .join(" & ")}).`,
+            type: "success",
+          });
+        }
+      } else {
+        setMessage({ text: "Fulfillment details updated successfully!", type: "success" });
+      }
+      setTimeout(() => setMessage(null), 6000);
     } catch (err: any) {
       setMessage({ text: err.message || "Failed to update fulfillment", type: "error" });
     } finally {
@@ -599,6 +626,7 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
                 className="w-full bg-white border border-neutral-300 rounded-lg px-3 py-2 text-xs text-neutral-900 focus:outline-none focus:border-black focus:ring-1 focus:ring-black font-semibold"
               >
                 <option value="PENDING">PENDING</option>
+                <option value="PAID">PAID</option>
                 <option value="CONFIRMED">CONFIRMED</option>
                 <option value="SHIPPED">SHIPPED</option>
                 <option value="DELIVERED">DELIVERED</option>
