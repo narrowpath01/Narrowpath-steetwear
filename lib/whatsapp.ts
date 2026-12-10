@@ -214,6 +214,17 @@ function buildItemsString(items: any[]): string {
 }
 
 /**
+ * Meta WhatsApp template body variables disallow newlines, tabs, and >4 consecutive spaces.
+ */
+function toTemplateParam(value: string | null | undefined, fallback = "N/A"): string {
+  const cleaned = (value || "")
+    .replace(/[\r\n\t]+/g, ", ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned || fallback;
+}
+
+/**
  * Sends a WhatsApp notification to the customer when an order is created and manifested in Delhivery.
  */
 export async function sendWhatsAppNotification(orderId: string, trackingNumber: string) {
@@ -308,12 +319,12 @@ export async function sendWhatsAppNotification(orderId: string, trackingNumber: 
               {
                 type: "body",
                 parameters: [
-                  { type: "text", text: customerName },
-                  { type: "text", text: shortOrderId },
-                  { type: "text", text: itemsStr },
-                  { type: "text", text: fullAddress },
-                  { type: "text", text: trackingNumber },
-                  { type: "text", text: amountStr }
+                  { type: "text", text: toTemplateParam(customerName, "Customer") },
+                  { type: "text", text: toTemplateParam(shortOrderId) },
+                  { type: "text", text: toTemplateParam(itemsStr) },
+                  { type: "text", text: toTemplateParam(fullAddress) },
+                  { type: "text", text: toTemplateParam(trackingNumber) },
+                  { type: "text", text: toTemplateParam(amountStr) }
                 ]
               }
             ]
@@ -412,13 +423,13 @@ export async function sendOwnerWhatsAppNotification(orderId: string, trackingNum
       to: ownerPhone,
       templateName: "admin_order_notification",
       templateParameters: [
-        { type: "text", text: shortOrderId },
-        { type: "text", text: itemsStr },
-        { type: "text", text: amountStr },
-        { type: "text", text: `${order.address.firstName} ${order.address.lastName}` },
-        { type: "text", text: order.address.phoneNumber || "N/A" },
-        { type: "text", text: fullAddress },
-        { type: "text", text: trackingNumber || "Manifest pending or failed" }
+        { type: "text", text: toTemplateParam(shortOrderId) },
+        { type: "text", text: toTemplateParam(itemsStr) },
+        { type: "text", text: toTemplateParam(amountStr) },
+        { type: "text", text: toTemplateParam(`${order.address.firstName} ${order.address.lastName}`, "Customer") },
+        { type: "text", text: toTemplateParam(order.address.phoneNumber, "N/A") },
+        { type: "text", text: toTemplateParam(fullAddress) },
+        { type: "text", text: toTemplateParam(trackingNumber, "Manifest pending or failed") }
       ],
       fallbackText: messageText,
       logContext: "OWNER NEW ORDER",
@@ -506,9 +517,9 @@ export async function sendCustomerWhatsAppCancellation(orderId: string) {
               {
                 type: "body",
                 parameters: [
-                  { type: "text", text: customerName },
-                  { type: "text", text: shortOrderId },
-                  { type: "text", text: `INR ${order.amount}` }
+                  { type: "text", text: toTemplateParam(customerName, "Customer") },
+                  { type: "text", text: toTemplateParam(shortOrderId) },
+                  { type: "text", text: toTemplateParam(`INR ${order.amount}`) }
                 ]
               }
             ]
@@ -601,11 +612,11 @@ export async function sendOwnerWhatsAppCancellation(orderId: string) {
       to: ownerPhone,
       templateName: "admin_cancellation_notification",
       templateParameters: [
-        { type: "text", text: shortOrderId },
-        { type: "text", text: itemsStr },
-        { type: "text", text: amountStr },
-        { type: "text", text: customerName },
-        { type: "text", text: order.address.phoneNumber || "N/A" }
+        { type: "text", text: toTemplateParam(shortOrderId) },
+        { type: "text", text: toTemplateParam(itemsStr) },
+        { type: "text", text: toTemplateParam(amountStr) },
+        { type: "text", text: toTemplateParam(customerName, "Customer") },
+        { type: "text", text: toTemplateParam(order.address.phoneNumber, "N/A") }
       ],
       fallbackText: messageText,
       logContext: "OWNER CANCELLATION",
@@ -668,15 +679,15 @@ export async function sendOwnerWhatsAppReturnRequest(orderId: string) {
       to: ownerPhone,
       templateName: "admin_return_notification",
       templateParameters: [
-        { type: "text", text: shortOrderId },
-        { type: "text", text: retReq.type },
-        { type: "text", text: retReq.reason },
+        { type: "text", text: toTemplateParam(shortOrderId) },
+        { type: "text", text: toTemplateParam(retReq.type) },
+        { type: "text", text: toTemplateParam(retReq.reason) },
         { type: "text", text: retReq.isDefective ? "YES (Fees waived)" : "NO" },
-        { type: "text", text: retReq.mediaUrl },
-        { type: "text", text: itemsStr },
-        { type: "text", text: amountStr },
-        { type: "text", text: customerName },
-        { type: "text", text: order.address.phoneNumber || "N/A" }
+        { type: "text", text: toTemplateParam(retReq.mediaUrl) },
+        { type: "text", text: toTemplateParam(itemsStr) },
+        { type: "text", text: toTemplateParam(amountStr) },
+        { type: "text", text: toTemplateParam(customerName, "Customer") },
+        { type: "text", text: toTemplateParam(order.address.phoneNumber, "N/A") }
       ],
       fallbackText: messageText,
       logContext: "OWNER RETURN CLAIM",
@@ -905,6 +916,8 @@ export async function sendOrderStatusUpdateWhatsApp(
       `\n*Track Order:* ${trackUrl}\n\n` +
       `Thank you for choosing Narrow Path.`;
 
+    const statusDisplay = `${effectiveOrderStatus}${rawShipping && rawShipping !== effectiveOrderStatus ? ` (${rawShipping})` : ""}`;
+
     if (rawCustomerPhone) {
       const formattedCustomerPhone = formatE164Phone(rawCustomerPhone);
       if (statusKey === "CONFIRMED" && trackingCode) {
@@ -912,22 +925,32 @@ export async function sendOrderStatusUpdateWhatsApp(
           to: formattedCustomerPhone,
           templateName: "order_confirmation",
           templateParameters: [
-            { type: "text", text: customerName },
-            { type: "text", text: shortOrderId },
-            { type: "text", text: itemsStr },
-            { type: "text", text: fullAddress },
-            { type: "text", text: trackingCode },
-            { type: "text", text: amountStr },
+            { type: "text", text: toTemplateParam(customerName, "Customer") },
+            { type: "text", text: toTemplateParam(shortOrderId) },
+            { type: "text", text: toTemplateParam(itemsStr) },
+            { type: "text", text: toTemplateParam(fullAddress) },
+            { type: "text", text: toTemplateParam(trackingCode) },
+            { type: "text", text: toTemplateParam(amountStr) },
           ],
           fallbackText: customerMessage,
           logContext: `CUSTOMER STATUS ${statusKey}`,
         });
       } else {
-        result.customer = await sendMetaTextMessage(
-          formattedCustomerPhone,
-          customerMessage,
-          `CUSTOMER STATUS ${statusKey}`
-        );
+        result.customer = await sendMetaTemplateWithFallback({
+          to: formattedCustomerPhone,
+          templateName: "order_status_update",
+          templateParameters: [
+            { type: "text", text: toTemplateParam(customerName, "Customer") },
+            { type: "text", text: toTemplateParam(copy.customerLine) },
+            { type: "text", text: toTemplateParam(shortOrderId) },
+            { type: "text", text: toTemplateParam(statusDisplay) },
+            { type: "text", text: toTemplateParam(itemsStr) },
+            { type: "text", text: toTemplateParam(amountStr) },
+            { type: "text", text: toTemplateParam(trackingCode, "Will be updated once dispatched") },
+          ],
+          fallbackText: customerMessage,
+          logContext: `CUSTOMER STATUS ${statusKey}`,
+        });
       }
     } else {
       result.customer = {
@@ -951,11 +974,22 @@ export async function sendOrderStatusUpdateWhatsApp(
         `*Items:*\n${itemsStr}\n` +
         `*Address:* ${fullAddress}`;
 
-      result.owner = await sendMetaTextMessage(
-        formattedOwnerPhone,
-        ownerMessage,
-        `OWNER STATUS ${statusKey}`
-      );
+      result.owner = await sendMetaTemplateWithFallback({
+        to: formattedOwnerPhone,
+        templateName: "admin_order_status_update",
+        templateParameters: [
+          { type: "text", text: toTemplateParam(shortOrderId) },
+          { type: "text", text: toTemplateParam(copy.title) },
+          { type: "text", text: toTemplateParam(effectiveOrderStatus) },
+          { type: "text", text: toTemplateParam(rawShipping, "N/A") },
+          { type: "text", text: toTemplateParam(trackingCode, "Not assigned") },
+          { type: "text", text: toTemplateParam(amountStr) },
+          { type: "text", text: toTemplateParam(`${customerName} (${rawCustomerPhone || "No phone"})`) },
+          { type: "text", text: toTemplateParam(itemsStr) },
+        ],
+        fallbackText: ownerMessage,
+        logContext: `OWNER STATUS ${statusKey}`,
+      });
     } else {
       result.owner = {
         attempted: false,
