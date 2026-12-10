@@ -27,9 +27,74 @@ export interface WhatsAppDispatchStatus {
   mock?: boolean;
 }
 
+export interface WhatsAppHealthResult {
+  healthy: boolean;
+  displayPhoneNumber?: string;
+  canSendMessage?: string;
+  blockingErrors: string[];
+}
+
 export interface OrderStatusWhatsAppResult {
   customer: WhatsAppDispatchStatus;
   owner: WhatsAppDispatchStatus;
+  health?: WhatsAppHealthResult;
+}
+
+/**
+ * Checks Meta Graph API health_status for the configured WHATSAPP_PHONE_NUMBER_ID
+ * to catch billing/WABA blocks (e.g. error 141006) that still return HTTP 200 on /messages.
+ */
+export async function checkWhatsAppPhoneHealth(): Promise<WhatsAppHealthResult> {
+  const token = process.env.WHATSAPP_API_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+  if (!token || !phoneNumberId) {
+    return { healthy: true, blockingErrors: [] };
+  }
+
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v18.0/${phoneNumberId}?fields=display_phone_number,status,name_status,health_status`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return {
+        healthy: false,
+        blockingErrors: [data?.error?.message || "Invalid WhatsApp Phone Number ID or Token"],
+      };
+    }
+
+    const canSend = data?.health_status?.can_send_message;
+    const entities: Array<{
+      entity_type?: string;
+      can_send_message?: string;
+      errors?: Array<{ error_code?: number; error_description?: string }>;
+    }> = data?.health_status?.entities || [];
+    const blockingErrors: string[] = [];
+
+    for (const ent of entities) {
+      if (ent.can_send_message === "BLOCKED" && Array.isArray(ent.errors)) {
+        for (const err of ent.errors) {
+          blockingErrors.push(
+            `[${ent.entity_type || "META"} Error ${err.error_code ?? ""}]: ${err.error_description || "Blocked"}`
+          );
+        }
+      }
+    }
+
+    return {
+      healthy: canSend !== "BLOCKED" && blockingErrors.length === 0,
+      displayPhoneNumber: data?.display_phone_number,
+      canSendMessage: canSend,
+      blockingErrors,
+    };
+  } catch (err: unknown) {
+    return {
+      healthy: false,
+      blockingErrors: [err instanceof Error ? err.message : "Failed to verify Meta WhatsApp health"],
+    };
+  }
 }
 
 async function sendMetaTextMessage(
@@ -752,22 +817,49 @@ export async function sendOrderStatusUpdateWhatsApp(
   };
 
   try {
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        user: { select: { name: true, phone: true } },
-        address: true,
-        items: {
-          include: {
-            variant: {
-              include: { product: true },
+    const [order, health] = await Promise.all([
+      prisma.order.findUnique({
+        where: { id: orderId },
+        include: {
+          user: { select: { name: true, phone: true } },
+          address: true,
+          items: {
+            include: {
+              variant: {
+                include: { product: true },
+              },
             },
           },
         },
-      },
-    });
+      }),
+      checkWhatsAppPhoneHealth(),
+    ]);
+
+    result.health = health;
 
     if (!order) {
+      return result;
+    }
+
+    if (!health.healthy) {
+      const reason =
+        health.blockingErrors.join(" | ") ||
+        `Meta WhatsApp account status is ${health.canSendMessage || "BLOCKED"}`;
+      const rawCustomerPhone = order.address?.phoneNumber || order.user?.phone;
+      const rawOwnerPhone = process.env.WHATSAPP_OWNER_PHONE;
+      result.customer = {
+        attempted: !!rawCustomerPhone,
+        success: false,
+        to: rawCustomerPhone ? formatE164Phone(rawCustomerPhone) : undefined,
+        error: reason,
+      };
+      result.owner = {
+        attempted: !!rawOwnerPhone,
+        success: false,
+        to: rawOwnerPhone ? formatE164Phone(rawOwnerPhone) : undefined,
+        error: reason,
+      };
+      console.error("[WhatsApp Health Blocked]:", reason);
       return result;
     }
 

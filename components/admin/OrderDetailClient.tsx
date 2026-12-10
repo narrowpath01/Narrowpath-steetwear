@@ -170,7 +170,7 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
     }
   };
 
-  const handleUpdateFulfillment = async () => {
+  const handleUpdateFulfillment = async (notifyWhatsApp = false) => {
     setSaving(true);
     setMessage(null);
 
@@ -183,6 +183,7 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
           shippingStatus,
           awb: awb.trim() || null,
           trackingNumber: trackingNumber.trim() || null,
+          notifyWhatsApp,
         }),
       });
 
@@ -201,31 +202,42 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
       if (wa) {
         const custOk = wa.customer?.success;
         const ownerOk = wa.owner?.success;
-        const errors = [
-          wa.customer?.attempted && !custOk ? `Customer: ${wa.customer?.error || "Failed"}` : null,
-          wa.owner?.attempted && !ownerOk ? `Owner: ${wa.owner?.error || "Failed"}` : null,
-        ].filter(Boolean);
+        const senderLabel = wa.health?.displayPhoneNumber ? ` via ${wa.health.displayPhoneNumber}` : "";
 
-        if (errors.length > 0) {
+        if (wa.health && !wa.health.healthy) {
           setMessage({
-            text: `Order saved, but WhatsApp delivery failed (${errors.join(" | ")})`,
+            text: `Order saved, but Meta blocked WhatsApp${senderLabel}: ${
+              wa.health.blockingErrors?.join(" | ") || "Account blocked"
+            }`,
             type: "error",
           });
         } else {
-          setMessage({
-            text: `Fulfillment updated! WhatsApp alerts sent (${[
-              custOk ? `Customer ${wa.customer?.to || ""}` : null,
-              ownerOk ? `Owner ${wa.owner?.to || ""}` : null,
-            ]
-              .filter(Boolean)
-              .join(" & ")}).`,
-            type: "success",
-          });
+          const errors = [
+            wa.customer?.attempted && !custOk ? `Customer: ${wa.customer?.error || "Failed"}` : null,
+            wa.owner?.attempted && !ownerOk ? `Owner: ${wa.owner?.error || "Failed"}` : null,
+          ].filter(Boolean);
+
+          if (errors.length > 0) {
+            setMessage({
+              text: `Order saved, but WhatsApp delivery failed${senderLabel} (${errors.join(" | ")})`,
+              type: "error",
+            });
+          } else {
+            setMessage({
+              text: `Fulfillment updated! WhatsApp alerts sent${senderLabel} (${[
+                custOk ? `Customer ${wa.customer?.to || ""}` : null,
+                ownerOk ? `Owner ${wa.owner?.to || ""}` : null,
+              ]
+                .filter(Boolean)
+                .join(" & ")}).`,
+              type: "success",
+            });
+          }
         }
       } else {
         setMessage({ text: "Fulfillment details updated successfully!", type: "success" });
       }
-      setTimeout(() => setMessage(null), 6000);
+      setTimeout(() => setMessage(null), 10000);
     } catch (err: any) {
       setMessage({ text: err.message || "Failed to update fulfillment", type: "error" });
     } finally {
@@ -284,7 +296,7 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={handleUpdateFulfillment}
+            onClick={() => handleUpdateFulfillment(false)}
             disabled={saving}
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider bg-black text-white hover:bg-neutral-800 transition disabled:opacity-50 shadow-sm"
           >
@@ -631,6 +643,9 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
                 <option value="SHIPPED">SHIPPED</option>
                 <option value="DELIVERED">DELIVERED</option>
                 <option value="CANCELLED">CANCELLED</option>
+                {!["PENDING", "PAID", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"].includes(status) && (
+                  <option value={status}>{status}</option>
+                )}
               </select>
             </div>
 
@@ -644,11 +659,15 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
                 className="w-full bg-white border border-neutral-300 rounded-lg px-3 py-2 text-xs text-neutral-900 focus:outline-none focus:border-black focus:ring-1 focus:ring-black"
               >
                 <option value="PENDING">PENDING</option>
+                <option value="Manifested">MANIFESTED</option>
                 <option value="PICKED_UP">PICKED_UP</option>
                 <option value="IN_TRANSIT">IN_TRANSIT</option>
                 <option value="OUT_FOR_DELIVERY">OUT_FOR_DELIVERY</option>
                 <option value="DELIVERED">DELIVERED</option>
                 <option value="RETURNED">RETURNED</option>
+                {!["PENDING", "Manifested", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED"].includes(shippingStatus) && (
+                  <option value={shippingStatus}>{shippingStatus}</option>
+                )}
               </select>
             </div>
 
@@ -668,14 +687,24 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={handleUpdateFulfillment}
-              disabled={saving}
-              className="w-full py-2.5 px-3 bg-black hover:bg-neutral-800 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition shadow-sm"
-            >
-              {saving ? "Saving Changes..." : "Update Fulfillment"}
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => handleUpdateFulfillment(false)}
+                disabled={saving}
+                className="w-full py-2.5 px-3 bg-black hover:bg-neutral-800 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition shadow-sm disabled:opacity-50"
+              >
+                {saving ? "Saving Changes..." : "Update Fulfillment"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleUpdateFulfillment(true)}
+                disabled={saving}
+                className="w-full py-2 px-3 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-300 text-[11px] font-bold uppercase tracking-wider rounded-lg transition disabled:opacity-50"
+              >
+                Resend WhatsApp Alert
+              </button>
+            </div>
           </div>
 
           {/* Customer & Shipping Address */}
