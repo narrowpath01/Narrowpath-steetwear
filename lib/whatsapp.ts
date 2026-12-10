@@ -23,6 +23,8 @@ export interface WhatsAppDispatchStatus {
   success: boolean;
   to?: string;
   messageId?: string;
+  mode?: "template" | "text" | "mock";
+  templateError?: string;
   error?: string;
   mock?: boolean;
 }
@@ -97,10 +99,37 @@ export async function checkWhatsAppPhoneHealth(): Promise<WhatsAppHealthResult> 
   }
 }
 
+async function logWhatsAppNotification(entry: {
+  orderId?: string;
+  recipient: string;
+  event: string;
+  status: string;
+  messageId?: string;
+  error?: string;
+}) {
+  try {
+    await prisma.notificationLog.create({
+      data: {
+        channel: "WHATSAPP",
+        recipient: entry.recipient,
+        event: entry.event,
+        orderId: entry.orderId || null,
+        status: entry.status,
+        provider: "META",
+        providerMessageId: entry.messageId || null,
+        error: entry.error || null,
+      },
+    });
+  } catch (logErr) {
+    console.warn("[WhatsApp NotificationLog Warn]:", logErr);
+  }
+}
+
 async function sendMetaTextMessage(
   to: string,
   body: string,
-  logContext: string
+  logContext: string,
+  meta?: { orderId?: string; event?: string; templateError?: string }
 ): Promise<WhatsAppDispatchStatus> {
   const token = process.env.WHATSAPP_API_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -110,7 +139,7 @@ async function sendMetaTextMessage(
     console.log(`To Number: ${to}`);
     console.log(`Message:\n${body}`);
     console.log(`---------------------------------------------\n`);
-    return { attempted: true, success: true, to, mock: true };
+    return { attempted: true, success: true, to, mode: "mock", mock: true };
   }
 
   const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
@@ -136,12 +165,31 @@ async function sendMetaTextMessage(
   if (!response.ok) {
     const errMsg = data?.error?.message || "WhatsApp API request failed";
     console.error(`[WhatsApp API Text Error (${logContext})]:`, JSON.stringify(data, null, 2));
-    return { attempted: true, success: false, to, error: errMsg };
+    if (meta?.event) {
+      await logWhatsAppNotification({
+        orderId: meta.orderId,
+        recipient: to,
+        event: meta.event,
+        status: "FAILED",
+        error: meta.templateError ? `Template: ${meta.templateError} | Text: ${errMsg}` : errMsg,
+      });
+    }
+    return { attempted: true, success: false, to, mode: "text", templateError: meta?.templateError, error: errMsg };
   }
 
   const messageId = data.messages?.[0]?.id;
   console.log(`[WhatsApp API Success (${logContext})]: Sent to ${to}. Message ID: ${messageId}`);
-  return { attempted: true, success: true, to, messageId };
+  if (meta?.event) {
+    await logWhatsAppNotification({
+      orderId: meta.orderId,
+      recipient: to,
+      event: meta.event,
+      status: "ACCEPTED",
+      messageId,
+      error: meta.templateError ? `Template fallback: ${meta.templateError}` : undefined,
+    });
+  }
+  return { attempted: true, success: true, to, mode: "text", templateError: meta?.templateError, messageId };
 }
 
 async function sendMetaTemplateWithFallback(params: {
@@ -150,16 +198,20 @@ async function sendMetaTemplateWithFallback(params: {
   templateParameters: { type: "text"; text: string }[];
   fallbackText: string;
   logContext: string;
+  orderId?: string;
+  event?: string;
 }): Promise<WhatsAppDispatchStatus> {
-  const { to, templateName, templateParameters, fallbackText, logContext } = params;
+  const { to, templateName, templateParameters, fallbackText, logContext, orderId, event } = params;
   const token = process.env.WHATSAPP_API_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
 
   if (!token || !phoneNumberId) {
-    return sendMetaTextMessage(to, fallbackText, logContext);
+    return sendMetaTextMessage(to, fallbackText, logContext, { orderId, event });
   }
 
   const useTemplate = process.env.WHATSAPP_USE_TEMPLATE === "true";
+  let templateError: string | undefined;
+
   if (useTemplate) {
     const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
     const response = await fetch(url, {
@@ -190,13 +242,23 @@ async function sendMetaTemplateWithFallback(params: {
     if (response.ok) {
       const messageId = data.messages?.[0]?.id;
       console.log(`[WhatsApp API Success (Template ${logContext})]: Sent to ${to}. Message ID: ${messageId}`);
-      return { attempted: true, success: true, to, messageId };
+      if (event) {
+        await logWhatsAppNotification({
+          orderId,
+          recipient: to,
+          event,
+          status: "ACCEPTED",
+          messageId,
+        });
+      }
+      return { attempted: true, success: true, to, mode: "template", messageId };
     }
 
+    templateError = data?.error?.message || `Template ${templateName} failed`;
     console.error(`[WhatsApp API Template Error (${logContext}), falling back to text]:`, JSON.stringify(data, null, 2));
   }
 
-  return sendMetaTextMessage(to, fallbackText, logContext);
+  return sendMetaTextMessage(to, fallbackText, logContext, { orderId, event, templateError });
 }
 
 /**
@@ -934,6 +996,8 @@ export async function sendOrderStatusUpdateWhatsApp(
           ],
           fallbackText: customerMessage,
           logContext: `CUSTOMER STATUS ${statusKey}`,
+          orderId,
+          event: `CUSTOMER_STATUS_${statusKey}`,
         });
       } else {
         result.customer = await sendMetaTemplateWithFallback({
@@ -950,6 +1014,8 @@ export async function sendOrderStatusUpdateWhatsApp(
           ],
           fallbackText: customerMessage,
           logContext: `CUSTOMER STATUS ${statusKey}`,
+          orderId,
+          event: `CUSTOMER_STATUS_${statusKey}`,
         });
       }
     } else {
@@ -989,6 +1055,8 @@ export async function sendOrderStatusUpdateWhatsApp(
         ],
         fallbackText: ownerMessage,
         logContext: `OWNER STATUS ${statusKey}`,
+        orderId,
+        event: `OWNER_STATUS_${statusKey}`,
       });
     } else {
       result.owner = {

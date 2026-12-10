@@ -223,11 +223,18 @@ export function OrderDetailClient({ initialOrder }: OrderDetailClientProps) {
               type: "error",
             });
           } else {
+            const custTag = custOk
+              ? `Customer ${wa.customer?.to || ""} [${wa.customer?.mode || "ok"}${
+                  wa.customer?.templateError ? ` - ${wa.customer.templateError}` : ""
+                }]`
+              : null;
+            const ownerTag = ownerOk
+              ? `Owner ${wa.owner?.to || ""} [${wa.owner?.mode || "ok"}${
+                  wa.owner?.templateError ? ` - ${wa.owner.templateError}` : ""
+                }]`
+              : null;
             setMessage({
-              text: `Fulfillment updated! WhatsApp alerts sent${senderLabel} (${[
-                custOk ? `Customer ${wa.customer?.to || ""}` : null,
-                ownerOk ? `Owner ${wa.owner?.to || ""}` : null,
-              ]
+              text: `Fulfillment updated! WhatsApp alerts sent${senderLabel} (${[custTag, ownerTag]
                 .filter(Boolean)
                 .join(" & ")}).`,
               type: "success",
