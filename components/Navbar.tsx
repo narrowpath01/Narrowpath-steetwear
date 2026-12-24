@@ -30,7 +30,10 @@ export default function Navbar() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isHome = pathname === "/";
-  const isGateway = isHome && !searchParams.get("gender");
+  const isExploreView =
+    pathname === "/explore" ||
+    (isHome && Boolean(searchParams.get("explore") || searchParams.get("gender")));
+  const isGateway = isHome && !isExploreView;
   const { data: session } = useSession();
 
   const { cartCount, toggleCart } = useCartStore();
@@ -120,7 +123,7 @@ export default function Navbar() {
     <>
       {/* 1. DESKTOP HEADER (Hidden on mobile) */}
       <header
-        className={`fixed top-0 w-full z-[120] transition-all duration-300 hidden md:block ${isScrolled || !isHome || isGateway || isSearchOpen
+        className={`fixed top-0 w-full z-[120] transition-all duration-300 hidden md:block ${isScrolled || (!isHome && !isExploreView) || isGateway || isSearchOpen
             ? "bg-white text-black drop-shadow-md"
             : "bg-transparent text-black"
           }`}
@@ -133,7 +136,17 @@ export default function Navbar() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
-            <div className="hidden md:flex items-center gap-4 text-[10px] font-black uppercase tracking-[0.2em] pl-3">
+            <div className="hidden md:flex items-center gap-3 lg:gap-4 text-[10px] font-black uppercase tracking-[0.18em] lg:tracking-[0.2em] pl-3">
+              <Link
+                href="/explore"
+                className={`hover:opacity-50 transition-opacity ${
+                  pathname === "/explore"
+                    ? "text-black underline underline-offset-4 decoration-2"
+                    : "text-black"
+                }`}
+              >
+                Explore
+              </Link>
               <Link href="/shop?gender=men" className="hover:opacity-50 transition-opacity text-black">
                 Men
               </Link>
@@ -214,14 +227,14 @@ export default function Navbar() {
         {/* INVERTED CORNERS (The Scoop Effect) */}
         <div className="absolute top-full left-0 right-0 pointer-events-none">
           <svg
-            className={`absolute top-0 left-0 w-8 h-8 fill-current transition-colors duration-300 ${(isScrolled || !isHome || isSearchOpen) && !isGateway ? "text-white" : "text-transparent"
+            className={`absolute top-0 left-0 w-8 h-8 fill-current transition-colors duration-300 ${(isScrolled || (!isHome && !isExploreView) || isSearchOpen) && !isGateway ? "text-white" : "text-transparent"
               }`}
             viewBox="0 0 32 32"
           >
             <path d="M0 0h32A32 32 0 000 32V0z" />
           </svg>
           <svg
-            className={`absolute top-0 right-0 w-8 h-8 fill-current transition-colors duration-300 ${(isScrolled || !isHome || isSearchOpen) && !isGateway ? "text-white" : "text-transparent"
+            className={`absolute top-0 right-0 w-8 h-8 fill-current transition-colors duration-300 ${(isScrolled || (!isHome && !isExploreView) || isSearchOpen) && !isGateway ? "text-white" : "text-transparent"
               }`}
             viewBox="0 0 32 32"
           >
@@ -257,6 +270,7 @@ export default function Navbar() {
               </div>
               <nav className="flex flex-col items-start gap-5 mt-4 pl-2">
                 <Link href="/" onClick={() => setIsMenuOpen(false)} className="text-xl font-black uppercase tracking-widest text-black hover:opacity-50 transition-opacity">Home</Link>
+                <Link href="/explore" onClick={() => setIsMenuOpen(false)} className="text-xl font-black uppercase tracking-widest text-black hover:opacity-50 transition-opacity">Explore</Link>
                 <Link href="/shop" onClick={() => setIsMenuOpen(false)} className="text-xl font-black uppercase tracking-widest text-black hover:opacity-50 transition-opacity">Shop</Link>
                 
                 {/* Collections Accordion (Desktop Drawer) */}
@@ -415,10 +429,10 @@ export default function Navbar() {
           <div className="w-full bg-white/90 backdrop-blur-md border border-neutral-200/80 rounded-full px-5 py-3.5 shadow-lg flex items-center justify-between pointer-events-auto">
             {/* Explore (Compass) */}
             <Link
-              href="/shop"
+              href="/explore"
               onClick={() => setIsMenuOpen(false)}
-              className={`hover:opacity-60 transition-opacity ${pathname === "/shop" ? "text-black scale-110 font-bold" : "text-neutral-400"}`}
-              aria-label="Explore Shop"
+              className={`hover:opacity-60 transition-opacity ${pathname === "/explore" ? "text-black scale-110 font-bold" : "text-neutral-400"}`}
+              aria-label="Explore"
             >
               <svg className="w-5.5 h-5.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="10" />
@@ -488,6 +502,13 @@ export default function Navbar() {
               className="text-2xl font-black uppercase tracking-widest text-black hover:opacity-50 transition-opacity"
             >
               Home
+            </Link>
+            <Link 
+              href="/explore" 
+              onClick={() => setIsMenuOpen(false)} 
+              className="text-2xl font-black uppercase tracking-widest text-black hover:opacity-50 transition-opacity"
+            >
+              Explore
             </Link>
             <Link 
               href="/shop" 

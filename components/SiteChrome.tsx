@@ -12,7 +12,10 @@ import NavigationLoader from "@/components/NavigationLoader";
 function SiteFooterGate() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const isGateway = pathname === "/" && !searchParams.get("gender");
+  const isGateway =
+    pathname === "/" &&
+    !searchParams.get("gender") &&
+    !searchParams.get("explore");
 
   if (isGateway) {
     return null;

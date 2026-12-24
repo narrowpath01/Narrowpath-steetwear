@@ -7,7 +7,7 @@ import { getOptimizedCloudinaryUrl } from "@/lib/cloudinary";
 const GENDER_CARDS = [
   {
     label: "MEN",
-    href: "/?gender=men",
+    href: "/shop?gender=men",
     alt: "Shop Men's Streetwear",
     image: getOptimizedCloudinaryUrl(
       "https://res.cloudinary.com/lhqxzevt/image/upload/v1790840467/porsche-model.png",
@@ -16,7 +16,7 @@ const GENDER_CARDS = [
   },
   {
     label: "WOMEN",
-    href: "/?gender=women",
+    href: "/shop?gender=women",
     alt: "Shop Women's Streetwear",
     image: getOptimizedCloudinaryUrl(
       "https://res.cloudinary.com/lhqxzevt/image/upload/v1790840677/women-year-of-dragon-1.png",
