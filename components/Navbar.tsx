@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useCartStore } from "@/store/useCartStore";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useWishlistStore } from "@/store/useWishlistStore";
 import { getOptimizedCloudinaryUrl } from "@/lib/cloudinary";
@@ -28,7 +28,9 @@ export default function Navbar() {
 
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const isHome = pathname === "/";
+  const isGateway = isHome && !searchParams.get("gender");
   const { data: session } = useSession();
 
   const { cartCount, toggleCart } = useCartStore();
@@ -118,7 +120,7 @@ export default function Navbar() {
     <>
       {/* 1. DESKTOP HEADER (Hidden on mobile) */}
       <header
-        className={`fixed top-0 w-full z-[120] transition-all duration-300 hidden md:block ${isScrolled || !isHome || isSearchOpen
+        className={`fixed top-0 w-full z-[120] transition-all duration-300 hidden md:block ${isScrolled || !isHome || isGateway || isSearchOpen
             ? "bg-white text-black drop-shadow-md"
             : "bg-transparent text-black"
           }`}
@@ -212,14 +214,14 @@ export default function Navbar() {
         {/* INVERTED CORNERS (The Scoop Effect) */}
         <div className="absolute top-full left-0 right-0 pointer-events-none">
           <svg
-            className={`absolute top-0 left-0 w-8 h-8 fill-current transition-colors duration-300 ${isScrolled || !isHome || isSearchOpen ? "text-white" : "text-transparent"
+            className={`absolute top-0 left-0 w-8 h-8 fill-current transition-colors duration-300 ${(isScrolled || !isHome || isSearchOpen) && !isGateway ? "text-white" : "text-transparent"
               }`}
             viewBox="0 0 32 32"
           >
             <path d="M0 0h32A32 32 0 000 32V0z" />
           </svg>
           <svg
-            className={`absolute top-0 right-0 w-8 h-8 fill-current transition-colors duration-300 ${isScrolled || !isHome || isSearchOpen ? "text-white" : "text-transparent"
+            className={`absolute top-0 right-0 w-8 h-8 fill-current transition-colors duration-300 ${(isScrolled || !isHome || isSearchOpen) && !isGateway ? "text-white" : "text-transparent"
               }`}
             viewBox="0 0 32 32"
           >

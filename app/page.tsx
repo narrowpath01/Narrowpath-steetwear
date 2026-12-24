@@ -1,9 +1,8 @@
 // app/page.tsx
 import prisma from "@/lib/db";
 import ProductCard from "@/components/ProductCard";
-import Hero from "@/components/Hero";
 import HeroSlider from "@/components/HeroSlider";
-import Marquee from "@/components/Marquee";
+import HomeGateway from "@/components/HomeGateway";
 import EditorialCarousel from "@/components/EditorialCarousel";
 import { InfoMarquee } from "@/components/InfoMarquee";
 import { TrustBadges } from "@/components/TrustBadges";
@@ -13,15 +12,36 @@ import ReactDOM from "react-dom";
 
 export const revalidate = 60;
 
-export default async function Home() {
-  const heroLcpMobileUrl = getOptimizedCloudinaryUrl(
-    "https://res.cloudinary.com/lhqxzevt/image/upload/v1790840467/porsche-model.png",
-    { width: 450 }
-  );
-  const heroLcpDesktopUrl = getOptimizedCloudinaryUrl(
-    "https://res.cloudinary.com/lhqxzevt/image/upload/v1790840467/porsche-model.png",
-    { width: 800 }
-  );
+interface HomePageProps {
+  searchParams: Promise<{ gender?: string }>;
+}
+
+export default async function Home({ searchParams }: HomePageProps) {
+  const { gender } = await searchParams;
+  const activeGender =
+    gender?.toLowerCase() === "men"
+      ? "men"
+      : gender?.toLowerCase() === "women"
+      ? "women"
+      : null;
+
+  // Initial landing page: locked full-viewport MEN/WOMEN gateway with anime collage
+  if (!activeGender) {
+    return (
+      <main className="h-[100dvh] bg-black text-white overflow-hidden">
+        <h1 className="sr-only">Narrow Path | Premium Streetwear Collection</h1>
+        <HomeGateway />
+      </main>
+    );
+  }
+
+  const heroImageBase =
+    activeGender === "women"
+      ? "https://res.cloudinary.com/lhqxzevt/image/upload/v1790840631/women-love-peace-patience-1.png"
+      : "https://res.cloudinary.com/lhqxzevt/image/upload/v1790840467/porsche-model.png";
+
+  const heroLcpMobileUrl = getOptimizedCloudinaryUrl(heroImageBase, { width: 450 });
+  const heroLcpDesktopUrl = getOptimizedCloudinaryUrl(heroImageBase, { width: 800 });
   ReactDOM.preload(heroLcpMobileUrl, { as: "image", fetchPriority: "high" });
 
   // Fetch from Postgres in parallel
@@ -129,7 +149,7 @@ export default async function Home() {
       <h1 className="sr-only">Narrow Path | Premium Streetwear Collection</h1>
 
       {/* Hero Slider Banner */}
-      <HeroSlider />
+      <HeroSlider key={activeGender} initialGender={activeGender} />
 
       {/* Homepage Collections Section */}
       <section className="py-12 bg-white text-black max-w-[1600px] mx-auto px-4 md:px-8 border-b border-neutral-100">
@@ -216,41 +236,73 @@ export default async function Home() {
               Printed
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-2 gap-y-8">
-              {printedGridProducts.map((product) => {
-                const baseName = product.handle.replace("-heavyweight-tee", "");
-                const womenProduct = womenPrinted.find((wp: any) => wp.handle.includes(baseName));
-                return (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    womenProduct={womenProduct}
-                    defaultGender="men"
-                  />
-                );
-              })}
+              {activeGender === "women"
+                ? womenPrinted.map((womenProd) => {
+                    const baseName = womenProd.handle
+                      .replace("women-", "")
+                      .replace("-heavyweight-tee", "");
+                    const menProduct = printedProducts.find((mp: any) => mp.handle.includes(baseName));
+                    return (
+                      <ProductCard
+                        key={womenProd.id}
+                        product={menProduct || womenProd}
+                        womenProduct={menProduct ? womenProd : undefined}
+                        defaultGender="women"
+                      />
+                    );
+                  })
+                : printedGridProducts.map((product) => {
+                    const baseName = product.handle.replace("-heavyweight-tee", "");
+                    const womenProduct = womenPrinted.find((wp: any) => wp.handle.includes(baseName));
+                    return (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        womenProduct={womenProduct}
+                        defaultGender="men"
+                      />
+                    );
+                  })}
             </div>
           </div>
         </div>
 
         {/* Monochrome Collection */}
-        {sortedMenMono.length > 0 && (
+        {(activeGender === "women" ? womenMono.length > 0 : sortedMenMono.length > 0) && (
           <div className="space-y-4 pt-4 border-t border-neutral-100">
             <div className="text-[11px] font-normal text-black uppercase tracking-widest pl-0.5">
               Monochrome
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-2 gap-y-8">
-              {sortedMenMono.map((product) => {
-                const baseColor = product.handle.replace("monochrome-", "").replace("-heavyweight-tee", "");
-                const womenProduct = womenMono.find((wp: any) => wp.handle.includes(baseColor));
-                return (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    womenProduct={womenProduct}
-                    defaultGender="men"
-                  />
-                );
-              })}
+              {activeGender === "women"
+                ? womenMono
+                    .filter((p: any) => p.handle !== "women-monochrome-white-heavyweight-tee")
+                    .map((womenProd) => {
+                      const baseColor = womenProd.handle
+                        .replace("women-monochrome-", "")
+                        .replace("-heavyweight-tee", "");
+                      const menProduct = menMono.find((mp: any) => mp.handle.includes(baseColor));
+                      return (
+                        <ProductCard
+                          key={womenProd.id}
+                          product={menProduct || womenProd}
+                          womenProduct={menProduct ? womenProd : undefined}
+                          defaultGender="women"
+                        />
+                      );
+                    })
+                : sortedMenMono.map((product) => {
+                    const baseColor = product.handle.replace("monochrome-", "").replace("-heavyweight-tee", "");
+                    const womenProduct = womenMono.find((wp: any) => wp.handle.includes(baseColor));
+                    return (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        womenProduct={womenProduct}
+                        defaultGender="men"
+                      />
+                    );
+                  })}
             </div>
           </div>
         )}

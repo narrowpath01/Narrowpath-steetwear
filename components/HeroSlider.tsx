@@ -40,8 +40,8 @@ const slides = [
   },
 ];
 
-export default function HeroSlider() {
-  const [currentSlide, setCurrentSlide] = useState(0);
+export default function HeroSlider({ initialGender = "men" }: { initialGender?: "men" | "women" }) {
+  const [currentSlide, setCurrentSlide] = useState(initialGender === "women" ? 1 : 0);
 
   useEffect(() => {
     const interval = setInterval(() => {
