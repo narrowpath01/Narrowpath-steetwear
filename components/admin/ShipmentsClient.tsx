@@ -160,7 +160,10 @@ export function ShipmentsClient({ initialOrders }: ShipmentsClientProps) {
       setTrackingModal({
         waybill,
         orderId,
-        data: data.ShipmentData?.[0]?.Shipment || data,
+        data: {
+          ...(data.rawShipment || {}),
+          ...data,
+        },
         loading: false,
         error: null,
       });
@@ -464,60 +467,111 @@ export function ShipmentsClient({ initialOrders }: ShipmentsClientProps) {
                     <div>
                       <span className="text-[10px] uppercase text-neutral-500 font-semibold block">Status</span>
                       <span className="font-bold text-neutral-900 uppercase">
-                        {trackingModal.data.Status?.Status || "In Transit"}
+                        {trackingModal.data.currentStatus || trackingModal.data.Status?.Status || "In Transit"}
                       </span>
+                      {(trackingModal.data.instructions || trackingModal.data.Status?.Instructions) && (
+                        <p className="text-[11px] text-neutral-600 mt-0.5">
+                          {trackingModal.data.instructions || trackingModal.data.Status?.Instructions}
+                        </p>
+                      )}
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase text-neutral-500 font-semibold block">Destination</span>
-                      <span className="font-semibold text-neutral-900">
-                        {trackingModal.data.Consignee?.City || "India"}
+                      <span className="text-[10px] uppercase text-neutral-500 font-semibold block">Route & Attempts</span>
+                      <span className="font-semibold text-neutral-900 block">
+                        {trackingModal.data.origin || "Origin"} →{" "}
+                        {trackingModal.data.destination || trackingModal.data.Consignee?.City || "India"}
+                      </span>
+                      <span className="text-[11px] text-neutral-500 block mt-0.5">
+                        Dispatch Attempts: {trackingModal.data.dispatchCount ?? trackingModal.data.DispatchCount ?? 0}
+                        {(trackingModal.data.receivedBy || trackingModal.data.Status?.RecievedBy)
+                          ? ` • Received by: ${trackingModal.data.receivedBy || trackingModal.data.Status?.RecievedBy}`
+                          : ""}
                       </span>
                     </div>
+                    {trackingModal.data.statusLocation && (
+                      <div>
+                        <span className="text-[10px] uppercase text-neutral-500 font-semibold block">Current Hub</span>
+                        <span className="font-medium text-neutral-800">{trackingModal.data.statusLocation}</span>
+                      </div>
+                    )}
+                    {trackingModal.data.expectedDelivery && (
+                      <div>
+                        <span className="text-[10px] uppercase text-neutral-500 font-semibold block">Expected Delivery</span>
+                        <span className="font-medium text-neutral-800">
+                          {new Date(trackingModal.data.expectedDelivery).toLocaleDateString("en-IN", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Scans timeline */}
                   <div className="space-y-3 pt-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-800">
-                      Scan Activity History
-                    </h4>
-                    {trackingModal.data.Scans && trackingModal.data.Scans.length > 0 ? (
-                      <div className="relative pl-6 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-neutral-200">
-                        {trackingModal.data.Scans.map((scan: any, idx: number) => (
-                          <div key={idx} className="relative">
-                            <span className="absolute -left-6 top-1 w-2.5 h-2.5 rounded-full bg-black border-2 border-white ring-2 ring-neutral-300" />
-                            <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5">
-                              <div className="flex items-center justify-between text-[11px]">
-                                <span className="font-bold text-neutral-900 uppercase">
-                                  {scan.ScanDetail?.Scan || scan.Scan}
-                                </span>
-                                <span className="text-neutral-500 font-mono text-[10px]">
-                                  {scan.ScanDetail?.ScanDateTime
-                                    ? new Date(scan.ScanDetail.ScanDateTime).toLocaleString("en-IN", {
-                                        day: "2-digit",
-                                        month: "short",
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                      })
-                                    : "—"}
-                                </span>
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-800">
+                        Scan Activity History
+                      </h4>
+                      <a
+                        href={trackingModal.data.delhiveryUrl || `https://www.delhivery.com/track-v2/package/${trackingModal.waybill}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-bold text-blue-600 hover:underline"
+                      >
+                        Track on Delhivery.com ↗
+                      </a>
+                    </div>
+                    {(() => {
+                      const scanList = trackingModal.data.scans?.length
+                        ? trackingModal.data.scans
+                        : trackingModal.data.Scans || [];
+                      return scanList.length > 0 ? (
+                        <div className="relative pl-6 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-neutral-200">
+                          {scanList.map((scan: any, idx: number) => {
+                            const scanName = scan.status || scan.ScanDetail?.Scan || scan.Scan;
+                            const scanTime = scan.time || scan.date || scan.ScanDetail?.ScanDateTime;
+                            const scanLoc = scan.location || scan.ScanDetail?.ScannedLocation || "Hub";
+                            const scanInst = scan.instructions || scan.ScanDetail?.Instructions;
+                            return (
+                              <div key={idx} className="relative">
+                                <span className="absolute -left-6 top-1 w-2.5 h-2.5 rounded-full bg-black border-2 border-white ring-2 ring-neutral-300" />
+                                <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5">
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="font-bold text-neutral-900 uppercase">
+                                      {scanName}
+                                    </span>
+                                    <span className="text-neutral-500 font-mono text-[10px]">
+                                      {scanTime
+                                        ? new Date(scanTime).toLocaleString("en-IN", {
+                                            day: "2-digit",
+                                            month: "short",
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                          })
+                                        : "—"}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-neutral-600 mt-0.5">
+                                    Location: {scanLoc}
+                                  </p>
+                                  {scanInst && (
+                                    <p className="text-[10px] text-neutral-500 italic mt-0.5">
+                                      {scanInst}
+                                    </p>
+                                  )}
+                                </div>
                               </div>
-                              <p className="text-[11px] text-neutral-600 mt-0.5">
-                                Location: {scan.ScanDetail?.ScannedLocation || "Hub"}
-                              </p>
-                              {scan.ScanDetail?.Instructions && (
-                                <p className="text-[10px] text-neutral-500 italic mt-0.5">
-                                  {scan.ScanDetail.Instructions}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-neutral-500 italic p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-                        Waybill is registered with Delhivery. Carrier scan records will populate once the package is received at the origin hub.
-                      </p>
-                    )}
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-neutral-500 italic p-3 bg-neutral-50 rounded-lg border border-neutral-200">
+                          Waybill is registered with Delhivery. Carrier scan records will populate once the package is received at the origin hub.
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
               ) : null}

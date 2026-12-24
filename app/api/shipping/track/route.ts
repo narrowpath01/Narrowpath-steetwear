@@ -25,16 +25,20 @@ export async function GET(req: Request) {
     }
 
     const shipment = data.ShipmentData[0].Shipment;
-    const scans = shipment.Scans.map((scan: any) => ({
-      date: scan.ScanDetail.ScanDateTime,
-      status: scan.ScanDetail.ScanType,
-      location: scan.ScanDetail.ScannedLocation,
+    const rawScans = Array.isArray(shipment.Scans) ? shipment.Scans : [];
+    const scans = rawScans.map((scan: any) => ({
+      date: scan.ScanDetail?.ScanDateTime,
+      time: scan.ScanDetail?.ScanDateTime,
+      status: scan.ScanDetail?.Scan || scan.ScanDetail?.ScanType || "Update",
+      scanType: scan.ScanDetail?.ScanType,
+      location: scan.ScanDetail?.ScannedLocation,
+      instructions: scan.ScanDetail?.Instructions,
     }));
 
     // Synchronize DB order status with Delhivery status
-    const lowerStatus = (shipment.Status.Status || "").toLowerCase();
-    const lowerInstructions = (shipment.Status.Instructions || "").toLowerCase();
-    const statusCode = (shipment.Status.StatusCode || "").toLowerCase();
+    const lowerStatus = (shipment.Status?.Status || "").toLowerCase();
+    const lowerInstructions = (shipment.Status?.Instructions || "").toLowerCase();
+    const statusCode = (shipment.Status?.StatusCode || "").toLowerCase();
     let dbStatus: string | null = null;
     let deliveredAt: Date | null = null;
 
@@ -47,7 +51,7 @@ export async function GET(req: Request) {
       dbStatus = "CANCELLED";
     } else if (lowerStatus === "delivered") {
       dbStatus = "DELIVERED";
-      deliveredAt = new Date(shipment.Status.StatusDateTime || new Date());
+      deliveredAt = new Date(shipment.Status?.StatusDateTime || new Date());
     } else if (lowerStatus.includes("rto") || lowerStatus.includes("return") || lowerInstructions.includes("rto") || lowerInstructions.includes("return")) {
       dbStatus = "CANCELLED";
     } else if (lowerStatus === "in transit" || lowerStatus === "dispatched" || lowerStatus === "out for delivery" || lowerStatus === "picked up") {
@@ -59,6 +63,7 @@ export async function GET(req: Request) {
         where: { awb: waybill },
         data: {
           status: dbStatus,
+          shippingStatus: shipment.Status?.Status || dbStatus,
           ...(deliveredAt ? { deliveredAt } : {})
         }
       });
@@ -66,11 +71,21 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       waybill: shipment.AWB,
-      currentStatus: shipment.Status.Status,
-      instructions: shipment.Status.Instructions,
-      statusCode: shipment.Status.StatusCode,
-      expectedDelivery: shipment.ExpectedDeliveryDate,
-      scans: scans
+      currentStatus: shipment.Status?.Status,
+      instructions: shipment.Status?.Instructions,
+      statusCode: shipment.Status?.StatusCode,
+      statusLocation: shipment.Status?.StatusLocation,
+      statusDateTime: shipment.Status?.StatusDateTime,
+      receivedBy: shipment.Status?.RecievedBy || null,
+      expectedDelivery: shipment.ExpectedDeliveryDate || shipment.PromisedDeliveryDate || null,
+      origin: shipment.Origin || null,
+      destination: shipment.Destination || null,
+      pickupLocation: shipment.PickupLocation || null,
+      dispatchCount: shipment.DispatchCount ?? 0,
+      delhiveryUrl: `https://www.delhivery.com/track-v2/package/${shipment.AWB}`,
+      consignee: shipment.Consignee || null,
+      scans: scans,
+      rawShipment: shipment,
     }, { status: 200 });
 
   } catch (error) {

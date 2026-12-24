@@ -193,29 +193,57 @@ export default function TrackingDrawer({ order, isOpen, onStatusUpdate }: Tracki
             </div>
           ) : trackingData ? (
             <div className="space-y-4">
-              <div className="p-3 bg-neutral-100 rounded-lg border border-neutral-200">
-                <span className="text-[10px] text-neutral-400 uppercase font-black tracking-widest block">Live Status Summary</span>
-                <p className="text-sm font-black uppercase tracking-wider mt-1 text-black">
-                  {trackingData.currentStatus || "Info unavailable"}
-                </p>
+              <div className="p-3 bg-neutral-100 rounded-lg border border-neutral-200 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span className="text-[10px] text-neutral-400 uppercase font-black tracking-widest block">Live Status Summary</span>
+                  <p className="text-sm font-black uppercase tracking-wider mt-1 text-black">
+                    {trackingData.currentStatus || "Info unavailable"}
+                  </p>
+                  {trackingData.instructions && (
+                    <p className="text-xs text-neutral-600 mt-0.5">{trackingData.instructions}</p>
+                  )}
+                  {(trackingData.statusLocation || trackingData.receivedBy || trackingData.expectedDelivery) && (
+                    <p className="text-[11px] text-neutral-500 mt-1">
+                      {trackingData.statusLocation ? `Hub: ${trackingData.statusLocation}` : ""}
+                      {trackingData.receivedBy ? ` • Received by: ${trackingData.receivedBy}` : ""}
+                      {trackingData.expectedDelivery
+                        ? ` • Expected: ${new Date(trackingData.expectedDelivery).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}`
+                        : ""}
+                    </p>
+                  )}
+                </div>
+                <a
+                  href={trackingData.delhiveryUrl || `https://www.delhivery.com/track-v2/package/${waybillCode}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-md bg-black text-white hover:bg-neutral-800 transition shrink-0"
+                >
+                  Track on Delhivery ↗
+                </a>
               </div>
 
               {trackingData.scans && trackingData.scans.length > 0 ? (
                 <div className="relative border-l-2 border-neutral-300 ml-4 pl-6 space-y-5">
-                  {trackingData.scans.map((scan: any, idx: number) => (
-                    <div key={idx} className="relative text-xs">
-                      {/* Bullet point */}
-                      <div className={`absolute -left-[31px] top-1 w-2.5 h-2.5 rounded-full border-2 bg-white ${
-                        idx === 0 ? "border-black scale-125 bg-black" : "border-neutral-400"
-                      }`}></div>
-                      <p className={`font-black uppercase tracking-wider ${idx === 0 ? "text-black text-sm" : "text-neutral-600"}`}>
-                        {scan.status}
-                      </p>
-                      <p className="text-[10px] text-neutral-500 uppercase mt-0.5">
-                        {scan.location || "TRANSIT"} • {scan.time ? new Date(scan.time).toLocaleString() : ""}
-                      </p>
-                    </div>
-                  ))}
+                  {trackingData.scans.map((scan: any, idx: number) => {
+                    const timestamp = scan.time || scan.date;
+                    return (
+                      <div key={idx} className="relative text-xs">
+                        {/* Bullet point */}
+                        <div className={`absolute -left-[31px] top-1 w-2.5 h-2.5 rounded-full border-2 bg-white ${
+                          idx === 0 ? "border-black scale-125 bg-black" : "border-neutral-400"
+                        }`}></div>
+                        <p className={`font-black uppercase tracking-wider ${idx === 0 ? "text-black text-sm" : "text-neutral-600"}`}>
+                          {scan.status}
+                        </p>
+                        {scan.instructions && (
+                          <p className="text-[11px] text-neutral-600 mt-0.5">{scan.instructions}</p>
+                        )}
+                        <p className="text-[10px] text-neutral-500 uppercase mt-0.5">
+                          {scan.location || "TRANSIT"}{timestamp ? ` • ${new Date(timestamp).toLocaleString("en-IN")}` : ""}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-xs font-bold text-neutral-500 uppercase italic">No package scan history available yet.</p>
