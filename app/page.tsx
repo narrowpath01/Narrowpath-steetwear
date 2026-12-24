@@ -28,7 +28,7 @@ export default async function Home({ searchParams }: HomePageProps) {
   // Initial landing page: locked full-viewport MEN/WOMEN gateway with anime collage
   if (!activeGender) {
     return (
-      <main className="h-[100dvh] bg-black text-white overflow-hidden">
+      <main className="h-[100dvh] bg-[#F6CE3E] text-[#171717] overflow-hidden">
         <h1 className="sr-only">Narrow Path | Premium Streetwear Collection</h1>
         <HomeGateway />
       </main>
